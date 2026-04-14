@@ -3,7 +3,7 @@
    Listening Comprehension Training Data
    ======================================== */
 
-const LISTENING_DATA = {
+const LISTENING_DATA_JA = {
   // ============ DAY 1 ============
   1: {
     title: "店员问候 & 基本回应",

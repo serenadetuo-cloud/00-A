@@ -1895,3 +1895,6 @@ body {
     flex-wrap: wrap;
   }
 }
+
+.lang-switcher { padding: 10px 20px; }
+#lang-select { width: 100%; padding: 8px; border-radius: 8px; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); font-size: 14px; }

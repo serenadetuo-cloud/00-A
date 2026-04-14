@@ -7,12 +7,53 @@
 
   // ---------- State ----------
   const state = {
+    lang: 'ja', // Default
     currentDay: 1,
-    completedDays: new Set(),
+    completedDays: new Set(), // Now stores 'ja-1', 'en-2' perhaps? Let's just track globally or clear on switch
     isPlayingAll: false,
     listeningSpeed: 0.7,
     currentAudio: null, // Track currently playing cloud audio
   };
+
+  // ---------- i18n Data Mapping ----------
+  const LANG_MAP = {
+    ja: {
+      tl: 'ja',
+      lessons: typeof LESSONS_JA !== 'undefined' ? LESSONS_JA : [],
+      listening: typeof LISTENING_DATA_JA !== 'undefined' ? LISTENING_DATA_JA : {},
+      labels: {
+        'ui-loading-icon': '日', 'ui-loading-text': '30日間トラベル日本語',
+        'ui-logo-icon': '旅', 'ui-logo-title': '日本語', 'ui-logo-subtitle': 'Travel Japanese',
+        'lbl-vocab': '単語', 'lbl-grammar': '文法', 'lbl-dialogue': '会話',
+        'lbl-breakdown': '解説', 'lbl-practice': '練習', 'lbl-listening': '聴解',
+        'lbl-culture': '豆知識', 'lbl-drama': 'ドラマ',
+        'ttl-drama': '推荐日剧片段', 'icon-drama': '🎬',
+        'lbl-quiz': '听力测验', 'lbl-speed': '语速：',
+        'btn-speed-slow': '慢速', 'btn-speed-normal': '正常', 'btn-speed-fast': '快速',
+        'lbl-play-all': '播放全部对话'
+      }
+    },
+    en: {
+      tl: 'en',
+      lessons: typeof LESSONS_EN !== 'undefined' ? LESSONS_EN : [],
+      listening: typeof LISTENING_DATA_EN !== 'undefined' ? LISTENING_DATA_EN : {},
+      labels: {
+        'ui-loading-icon': 'Eng', 'ui-loading-text': '30-Day Travel English',
+        'ui-logo-icon': 'Fly', 'ui-logo-title': 'English', 'ui-logo-subtitle': 'Travel English',
+        'lbl-vocab': 'Vocab', 'lbl-grammar': 'Grammar', 'lbl-dialogue': 'Dialogue',
+        'lbl-breakdown': 'Breakdown', 'lbl-practice': 'Practice', 'lbl-listening': 'Listening',
+        'lbl-culture': 'Culture', 'lbl-drama': 'Drama',
+        'ttl-drama': '推荐美剧片段', 'icon-drama': '🍿',
+        'lbl-quiz': 'Listening Quiz', 'lbl-speed': 'Speed:',
+        'btn-speed-slow': 'Slow', 'btn-speed-normal': 'Normal', 'btn-speed-fast': 'Fast',
+        'lbl-play-all': 'Play All'
+      }
+    }
+  };
+
+  const getLessons = () => LANG_MAP[state.lang].lessons;
+  const getListeningData = () => LANG_MAP[state.lang].listening;
+  const getTargetLang = () => LANG_MAP[state.lang].tl;
 
   // ---------- DOM Cache ----------
   const $ = (sel) => document.querySelector(sel);
@@ -22,6 +63,7 @@
   function init() {
     loadProgress();
     initTTS();
+    applyLabels();
     buildSidebar();
     bindEvents();
     navigateToDay(state.currentDay);
@@ -55,9 +97,8 @@
     if (!text) return Promise.resolve();
 
     return new Promise((resolve) => {
-      // 使用免费公开的高质量 Google Translate TTS 接口
-      // 相比系统离线语音，发音更自然、没有机械感，且完全免费无钥
-      const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ja&q=${encodeURIComponent(text)}`;
+      const tl = getTargetLang();
+      const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${tl}&q=${encodeURIComponent(text)}`;
       const audio = new Audio(url);
       
       // 控制语速：使用 HTML5 Audio 的 playbackRate
@@ -108,14 +149,15 @@
       group.appendChild(title);
 
       week.days.forEach(day => {
-        const lesson = LESSONS.find(l => l.day === day);
+        const lesson = getLessons().find(l => l.day === day);
         if (!lesson) return;
 
         const item = document.createElement('div');
         item.className = 'day-item';
         item.dataset.day = day;
 
-        if (state.completedDays.has(day)) item.classList.add('completed');
+        const progressKey = `${state.lang}-${day}`;
+        if (state.completedDays.has(progressKey)) item.classList.add('completed');
         if (day === state.currentDay) item.classList.add('active');
 
         item.innerHTML = `
@@ -134,7 +176,7 @@
 
   // ---------- Render Lesson ----------
   function navigateToDay(day) {
-    const lesson = LESSONS.find(l => l.day === day);
+    const lesson = getLessons().find(l => l.day === day);
     if (!lesson) return;
 
     state.currentDay = day;
@@ -428,9 +470,10 @@
         case 'translate':
           typeLabel = '翻译';
           typeClass = 'type-translate';
+          const placeholderText = state.lang === 'en' ? '请输入英语翻译...' : '请输入日语翻译...';
           interactionHTML = `
             <div class="practice-input-group">
-              <input class="practice-input" type="text" placeholder="请输入日语翻译..." data-answer="${escapeAttr(p.answer)}" id="practice-input-${idx}">
+              <input class="practice-input" type="text" placeholder="${placeholderText}" data-answer="${escapeAttr(p.answer)}" id="practice-input-${idx}">
               <button class="practice-check-btn" data-idx="${idx}">检查</button>
             </div>
             <div class="practice-feedback" id="practice-fb-${idx}"></div>
@@ -559,7 +602,7 @@
     const phrasesEl = $('#listening-phrases');
     const quizEl = $('#listening-quiz');
 
-    const listeningData = (typeof LISTENING_DATA !== 'undefined') ? LISTENING_DATA[lesson.day] : null;
+    const listeningData = getListeningData()[lesson.day] || null;
 
     if (!listeningData) {
       section.style.display = 'none';
@@ -582,16 +625,22 @@
     phrasesEl.innerHTML = '';
     if (listeningData.phrases && listeningData.phrases.length) {
       listeningData.phrases.forEach((phrase, i) => {
+        // Handle both string and object formats
+        const text = typeof phrase === 'string' ? phrase : (phrase.jp || phrase.en || '');
+        const cn = typeof phrase === 'object' ? (phrase.cn || '') : '';
+        const context = typeof phrase === 'object' ? (phrase.context || '') : '';
+        const tip = typeof phrase === 'object' ? (phrase.tip || '') : '';
+
         const card = document.createElement('div');
         card.className = 'listening-phrase-card';
         card.innerHTML = `
-          <button class="listening-play-btn" data-text="${escapeAttr(phrase.jp)}" aria-label="播放">▶</button>
+          <button class="listening-play-btn" data-text="${escapeAttr(text)}" aria-label="播放">▶</button>
           <div class="listening-phrase-content">
-            <div class="listening-phrase-jp">${phrase.jp}</div>
-            <div class="listening-phrase-cn">${phrase.cn}</div>
+            <div class="listening-phrase-jp">${text}</div>
+            ${cn ? `<div class="listening-phrase-cn">${cn}</div>` : ''}
             <div class="listening-phrase-meta">
-              ${phrase.context ? `<span class="listening-context">📍 ${phrase.context}</span>` : ''}
-              ${phrase.tip ? `<span class="listening-tip">💡 ${phrase.tip}</span>` : ''}
+              ${context ? `<span class="listening-context">📍 ${context}</span>` : ''}
+              ${tip ? `<span class="listening-tip">💡 ${tip}</span>` : ''}
             </div>
           </div>
         `;
@@ -600,8 +649,8 @@
         playBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           playBtn.classList.add('playing');
-          // 传入听力模块独立控制的语速
-          speak(phrase.jp, 'ja-JP', state.listeningSpeed).then(() => {
+          // 传入听力模块独立控制的语速，语言由 speak 函数内部根据 state.lang 自动判断
+          speak(phrase.jp, null, state.listeningSpeed).then(() => {
             playBtn.classList.remove('playing');
           });
         });
@@ -620,6 +669,9 @@
         let typeBadge = '';
         let typeClass = '';
         let contentHTML = '';
+
+        const targetLangName = state.lang === 'en' ? '英语' : '日语';
+        const speakerName = state.lang === 'en' ? '老外' : '日本人';
 
         switch (q.type) {
           case 'listen-choose':
@@ -644,7 +696,7 @@
             contentHTML = `
               <div class="lq-audio-row">
                 <button class="lq-play" data-text="${escapeAttr(q.audio)}" aria-label="播放音频">▶</button>
-                <span class="lq-prompt">听日本人说的话，然后选择你的回应</span>
+                <span class="lq-prompt">听${speakerName}说的话，然后选择你的回应</span>
               </div>
               <div class="lq-question">${q.question}</div>
               <div class="lq-options" id="lq-opts-${idx}">
@@ -660,11 +712,11 @@
             contentHTML = `
               <div class="lq-audio-row">
                 <button class="lq-play" data-text="${escapeAttr(q.audio)}" aria-label="播放音频">▶</button>
-                <span class="lq-prompt">听音频，写出你听到的日语</span>
+                <span class="lq-prompt">听音频，写出你听到的${targetLangName}</span>
               </div>
               ${q.hint ? `<div class="lq-hint">💡 提示：${q.hint}</div>` : ''}
               <div class="lq-dictation-group">
-                <input class="lq-dictation-input" type="text" placeholder="输入听到的日语..." id="lq-dict-${idx}">
+                <input class="lq-dictation-input" type="text" placeholder="输入听到的${targetLangName}..." id="lq-dict-${idx}">
                 <button class="lq-check-btn" data-idx="${idx}" data-answer="${escapeAttr(q.answer)}">检查</button>
               </div>
               <div class="lq-feedback" id="lq-fb-${idx}"></div>
@@ -684,7 +736,7 @@
       quizEl.querySelectorAll('.lq-play').forEach(btn => {
         btn.addEventListener('click', () => {
           btn.classList.add('playing');
-          speak(btn.dataset.text, 'ja-JP', state.listeningSpeed).then(() => {
+          speak(btn.dataset.text, null, state.listeningSpeed).then(() => {
             btn.classList.remove('playing');
           });
         });
@@ -776,7 +828,8 @@
 
     const d = lesson.drama;
     // Build YouTube search URL from title + scene keyword
-    const searchQuery = encodeURIComponent(`${d.title} ${d.searchKeyword || ''} 日本語`);
+    const suffix = state.lang === 'en' ? 'English' : '日本語';
+    const searchQuery = encodeURIComponent(`${d.title} ${d.searchKeyword || ''} ${suffix}`);
     const ytSearchUrl = `https://www.youtube.com/results?search_query=${searchQuery}`;
     // Direct clip if provided
     const clipUrl = d.clipUrl || null;
@@ -791,27 +844,30 @@
             ▶ 观看相关片段
           </a>
         ` : ''}
+        ${ytSearchUrl ? `
         <a href="${ytSearchUrl}" target="_blank" rel="noopener" class="drama-btn drama-btn-search">
           🔍 在 YouTube 搜索
         </a>
+        ` : ''}
       </div>
-      <div class="drama-tip">💡 搜索建议：找带日语字幕（CC字幕）的版本效果最佳</div>
+      <div class="drama-tip">💡 搜索建议：找带字幕的版本效果最佳</div>
     `;
   }
 
   function renderCompleteButton(lesson) {
     const btn = $('#btn-complete');
-    const isCompleted = state.completedDays.has(lesson.day);
+    const progressKey = `${state.lang}-${lesson.day}`;
+    const isCompleted = state.completedDays.has(progressKey);
 
     btn.classList.toggle('completed', isCompleted);
     btn.querySelector('.complete-text').textContent =
       isCompleted ? '已完成 ✓' : '标记为已完成';
 
     btn.onclick = () => {
-      if (state.completedDays.has(lesson.day)) {
-        state.completedDays.delete(lesson.day);
+      if (state.completedDays.has(progressKey)) {
+        state.completedDays.delete(progressKey);
       } else {
-        state.completedDays.add(lesson.day);
+        state.completedDays.add(progressKey);
       }
       renderCompleteButton(lesson);
       updateSidebarDay(lesson.day);
@@ -827,7 +883,10 @@
 
   // ---------- Progress ----------
   function updateProgress() {
-    const count = state.completedDays.size;
+    let count = 0;
+    for (let i = 1; i <= 30; i++) {
+        if (state.completedDays.has(`${state.lang}-${i}`)) count++;
+    }
     $('#progress-count').textContent = count;
 
     const circumference = 2 * Math.PI * 34;
@@ -838,28 +897,66 @@
   function updateSidebarDay(day) {
     const item = $(`.day-item[data-day="${day}"]`);
     if (!item) return;
-    item.classList.toggle('completed', state.completedDays.has(day));
+    const progressKey = `${state.lang}-${day}`;
+    item.classList.toggle('completed', state.completedDays.has(progressKey));
   }
 
   // ---------- Persistence ----------
   function saveProgress() {
     const data = {
+      lang: state.lang,
       currentDay: state.currentDay,
       completedDays: Array.from(state.completedDays),
     };
-    localStorage.setItem('nihongo-travel-progress', JSON.stringify(data));
+    localStorage.setItem('polyglot-travel-progress', JSON.stringify(data));
   }
 
   function loadProgress() {
     try {
-      const raw = localStorage.getItem('nihongo-travel-progress');
+      // Migrate old data if exists
+      const oldRaw = localStorage.getItem('nihongo-travel-progress');
+      if (oldRaw) {
+        const oldData = JSON.parse(oldRaw);
+        if (oldData.completedDays) {
+           oldData.completedDays.forEach(d => state.completedDays.add(`ja-${d}`));
+        }
+        localStorage.removeItem('nihongo-travel-progress');
+      }
+
+      const raw = localStorage.getItem('polyglot-travel-progress');
       if (!raw) return;
       const data = JSON.parse(raw);
+      if (data.lang && LANG_MAP[data.lang]) state.lang = data.lang;
       if (data.currentDay) state.currentDay = data.currentDay;
-      if (data.completedDays) state.completedDays = new Set(data.completedDays);
+      if (data.completedDays) {
+        data.completedDays.forEach(d => state.completedDays.add(d));
+      }
+      
+      const selector = $('#lang-select');
+      if (selector) selector.value = state.lang;
     } catch (e) {
-      // ignore
+      console.error(e);
     }
+  }
+
+  // ---------- i18n Utils ----------
+  function applyLabels() {
+    const labels = LANG_MAP[state.lang].labels;
+    for (const [id, text] of Object.entries(labels)) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    }
+  }
+
+  function switchLanguage(targetLang) {
+    if (state.lang === targetLang) return;
+    state.lang = targetLang;
+    state.currentDay = 1;
+    stopSpeaking();
+    saveProgress();
+    applyLabels();
+    buildSidebar();
+    navigateToDay(1);
   }
 
   // ---------- Sidebar Mobile ----------
@@ -881,6 +978,10 @@
     $('#sidebar-close').addEventListener('click', closeSidebar);
     $('#sidebar-overlay').addEventListener('click', closeSidebar);
 
+    $('#lang-select').addEventListener('change', (e) => {
+      switchLanguage(e.target.value);
+    });
+
     $('#btn-prev').addEventListener('click', () => {
       if (state.currentDay > 1) navigateToDay(state.currentDay - 1);
     });
@@ -895,11 +996,19 @@
       if (e.key === 'ArrowLeft' && state.currentDay > 1) navigateToDay(state.currentDay - 1);
       if (e.key === 'ArrowRight' && state.currentDay < 30) navigateToDay(state.currentDay + 1);
     });
+
+    // Listen for resize and reset overlay
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 900) {
+        closeSidebar();
+      }
+    });
   }
 
   // ---------- Utils ----------
   function escapeAttr(str) {
-    return str.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    if (!str) return '';
+    return String(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   function delay(ms) {
